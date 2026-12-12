@@ -415,6 +415,7 @@ function renderToHTML(lines,isOriginal){
       setI(el,'white-space','pre');
       setI(el,'display','block');
       setI(el,'font-family','Courier New,Courier,monospace');
+      setI(el,'color','#e8e4dc');
       el.textContent=line;
       frag.appendChild(el);
     }

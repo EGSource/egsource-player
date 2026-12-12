@@ -295,7 +295,7 @@ function findDrone(barSets,sNames,st){
   if(!drones.length||drones.length>2)return null;
   var cols={};notes.forEach(function(n){var ck=n.b+','+n.pos;(cols[ck]=cols[ck]||[]).push(n);});
   var together=false;Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return openOnly[n.sn];})&&c.some(function(n){return !openOnly[n.sn]&&n.v>0;}))together=true;});
-  var pedal=false;if(!together&&drones.length===1){var bd={},bm={},dc=0;notes.forEach(function(n){if(openOnly[n.sn]){bd[n.b]=1;dc++;}else if(n.v>0)bm[n.b]=1;});var mb=Object.keys(bm),both=mb.filter(function(b){return bd[b];});pedal=dc>=4&&mb.length>0&&both.length*2>=mb.length;}
+  var pedal=false;if(drones.length===1){var bd={},bm={},dc=0,dt=0;notes.forEach(function(n){if(openOnly[n.sn]){bd[n.b]=1;dc++;if(cols[n.b+','+n.pos].some(function(m){return !openOnly[m.sn]&&m.v>0;}))dt++;}else if(n.v>0)bm[n.b]=1;});var mb=Object.keys(bm),both=mb.filter(function(b){return bd[b];});pedal=dc>=4&&mb.length>0&&both.length*2>=mb.length&&dt*2<dc;}
   if(!together&&!pedal)return null;
   var cand={};drones.forEach(function(o){cand[o]=SO4.filter(function(t){return sNames.indexOf(t)>=0&&md(OA4[t]-OA4[o]-st)===0;}).map(function(t){return{t:t,f:0};});
     if(!cand[o].length&&pedal)SO4.forEach(function(t){if(sNames.indexOf(t)<0)return;var f=md(OA4[o]+st-OA4[t]);if(f>=1&&f<=9)cand[o].push({t:t,f:f});});

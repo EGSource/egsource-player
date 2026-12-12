@@ -39,14 +39,14 @@ function clamp(f){return Math.max(0,Math.min(21,f));}
 function transposeBar(segs,sNames,st,tkP,uC,sh){
   if(segs.every(function(s){return !s;}))return segs.map(function(s){return s||'';});
   var parsed=segs.map(function(seg,si){var tks=tok(seg||'');var pos=0;tks.forEach(function(tk){tk.pos=pos;pos+=tk.r.length;});return{seg:seg||'',tks:tks,sn:sNames[si],si:si};});
-  var colMap={},nNV={},occ={},done={},techMove={},extra=[];
+  var colMap={},nNV={},occ={},done={},techMove={},extra=[],rel={};
   parsed.forEach(function(p,si){p.tks.forEach(function(tk,tki){if(tk.tp!=='f')return;if(!colMap[tk.pos])colMap[tk.pos]=[];colMap[tk.pos].push({si:si,tki:tki,v:tk.v,sn:p.sn,ow:tk.ow,pos:tk.pos});});});
   var SO2=['e','b','G','D','A','E'];
   var OA2={E:4,A:9,D:14,G:19,b:23,e:28};
   var SP2={E:4,A:9,D:2,G:7,b:11,e:4};
   function keepOpen(sn){return tkP!=null&&uC!=null&&((SP2[sn]+uC)%12+12)%12===((tkP%12)+12)%12;}
   function md(n){return((n%12)+12)%12;}
-  function freeAt(tsi,pos){return !occ[tsi+','+pos]&&!(colMap[pos]&&colMap[pos].some(function(e2){return e2.si===tsi;}));}
+  function freeAt(tsi,pos){return !occ[tsi+','+pos]&&!(colMap[pos]&&colMap[pos].some(function(e2){return e2.si===tsi&&!rel[tsi+','+pos];}));}
   // 1) Linked notes (hammer-ons, pull-offs, bends, slides, vibrato) move together as one unit
   if(!sh)parsed.forEach(function(p,si){
     var t=p.tks,i=0;
@@ -164,7 +164,7 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
       var abs=OA2[e.sn]+e.v,tAbs=abs+st,sameFret=tAbs-OA2[e.sn],lone=colMap[pos].length===1;
       if(e.v===0){
         if(keepOpen(e.sn)){nNV[e.si+','+e.tki]={fret:0,targetSi:null};return;}
-        if(!lone){nNV[e.si+','+e.tki]=null;return;}
+        if(!lone){nNV[e.si+','+e.tki]=null;rel[e.si+','+pos]=1;return;}
       }
       if(sameFret>=0&&sameFret<=21){nNV[e.si+','+e.tki]={fret:sameFret,targetSi:null};return;}
       var fromIdx=SO2.indexOf(e.sn),dir=sameFret<0?1:-1,adjIdx=fromIdx+dir,placed=false;
@@ -286,6 +286,8 @@ function findDrone(barSets,sNames,st){
       var MT={},ok=true,ks=ksets[ki];
       mel.forEach(function(m,mi){var ix=SO4.indexOf(m)+ks[mi];if(ix<0||ix>5){ok=false;return;}var t=SO4[ix];if(sNames.indexOf(t)<0||da.indexOf(t)>=0){ok=false;return;}for(var q in MT)if(MT[q]===t&&melCo)ok=false;MT[m]=t;});
       if(!ok)continue;
+      mel.forEach(function(m){mapped.forEach(function(o){var od=Math.abs(SO4.indexOf(m)-SO4.indexOf(o)),nd=Math.abs(SO4.indexOf(MT[m])-SO4.indexOf(DT[o]));if(nd>Math.max(1,od))ok=false;});});
+      if(!ok)continue;
       var pen0=0;if(mel.length===2){var o1=SO4.indexOf(mel[0])-SO4.indexOf(mel[1]),n1=SO4.indexOf(MT[mel[0]])-SO4.indexOf(MT[mel[1]]);if(o1*n1<0||(n1===0&&melCo))continue;pen0=2*Math.abs(Math.abs(o1)-Math.abs(n1));}
       var occ={},place=[],pen=pen0,fsum=0,fn=0;
       notes.forEach(function(n){if(DT[n.sn]){place.push({n:n,dn:DT[n.sn],f:0});occ[n.b+','+n.pos+','+DT[n.sn]]=1;}});
@@ -293,8 +295,9 @@ function findDrone(barSets,sNames,st){
       notes.forEach(function(n){if(DT[n.sn])return;var t=MT[n.sn],a=OA4[n.sn]+n.v+st+12*oc,f=a-OA4[t];
         if(f>=0&&f<=21&&!occ[n.b+','+n.pos+','+t]){place.push({n:n,dn:t,f:f});occ[n.b+','+n.pos+','+t]=1;fsum+=f;fn++;}else fails.push(n);});
       for(var x=0;x<fails.length&&ok;x++){
-        var n=fails[x],t0=SO4.indexOf(MT[n.sn]),a0=OA4[n.sn]+n.v+st+12*oc,got=null;
-        [[t0,0],[t0-1,0],[t0+1,0],[t0,12],[t0,-12],[t0-1,12],[t0+1,-12]].forEach(function(c){if(got)return;var ix=c[0];if(ix<0||ix>5)return;var t=SO4[ix];if(sNames.indexOf(t)<0||da.indexOf(t)>=0)return;var f=a0+c[1]-OA4[t];if(f<0||f>21||occ[n.b+','+n.pos+','+t])return;got={dn:t,f:f};});
+        var n=fails[x],t0=SO4.indexOf(MT[n.sn]),a0=OA4[n.sn]+n.v+st+12*oc,got=null,gc=1e9,prev=null;
+        place.forEach(function(p){if(DT[p.n.sn])return;if(p.n.b<n.b||(p.n.b===n.b&&p.n.pos<n.pos)){if(!prev||p.n.b>prev.n.b||(p.n.b===prev.n.b&&p.n.pos>prev.n.pos))prev=p;}});
+        [0,1,2,3,4,5].reduce(function(acc,ix){return acc.concat([[ix,0],[ix,12],[ix,-12]]);},[]).forEach(function(c){var ix=c[0];if(ix<0||ix>5)return;var t=SO4[ix];if(sNames.indexOf(t)<0||da.indexOf(t)>=0)return;var f=a0+c[1]-OA4[t];if(f<0||f>21||occ[n.b+','+n.pos+','+t])return;if(mapped.some(function(o){return Math.abs(ix-SO4.indexOf(DT[o]))>Math.max(1,Math.abs(SO4.indexOf(n.sn)-SO4.indexOf(o)));}))return;var cost=(prev?Math.abs(f-prev.f):f)+Math.abs(ix-t0)+(c[1]?0.5:0);if(cost<gc){gc=cost;got={dn:t,f:f};}});
         if(!got){ok=false;break;}
         place.push({n:n,dn:got.dn,f:got.f});occ[n.b+','+n.pos+','+got.dn]=1;pen+=2;fsum+=got.f;fn++;
       }

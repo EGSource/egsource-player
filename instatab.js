@@ -64,12 +64,12 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
             if(tsi>=0){
               var mf=fs.map(function(k){return OA2[p.sn]+t[k].v+st-OA2[dn];});
               if(mf.every(function(f){return f>=0&&f<=21;})&&fs.every(function(k){return freeAt(tsi,t[k].pos);})){
-                fs.forEach(function(k,n){nNV[si+','+k]={fret:mf[n],targetSi:tsi,rerouted:true};occ[tsi+','+t[k].pos]=1;done[si+','+k]=1;});
+                fs.forEach(function(k,n){nNV[si+','+k]={fret:mf[n],targetSi:tsi,rerouted:true};occ[tsi+','+t[k].pos]=1;done[si+','+k]=1;rel[si+','+t[k].pos]=1;});
                 ts.forEach(function(k){techMove[si+','+k]=tsi;});moved=true;
               }
             }
           }
-          if(!moved){fs.forEach(function(k){nNV[si+','+k]=null;done[si+','+k]=1;});ts.forEach(function(k){techMove[si+','+k]=-1;});}
+          if(!moved){ts.forEach(function(k){techMove[si+','+k]=-1;});}
         }
       }
       i=j;
@@ -156,7 +156,23 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
       }
     }
   });
-  // 3) Everything else: note-by-note
+  // 3a) If part of a line can't stay on its string, move that string's whole line to the neighbour string together
+  if(!sh)parsed.slice().sort(function(x,y){return SO2.indexOf(y.sn)-SO2.indexOf(x.sn);}).forEach(function(p){var si=p.si;
+    var own=[];p.tks.forEach(function(tk,tki){if(tk.tp==='f'&&!done[si+','+tki])own.push({tk:tk,tki:tki});});
+    if(own.length<2)return;
+    var sf=own.map(function(o){return o.tk.v+st;});
+    if(own.some(function(o){return o.tk.v===0;}))return;
+    if(own.some(function(o){return colMap[o.tk.pos].length>1;}))return;
+    var out=sf.filter(function(f){return f<0||f>21;}).length;if(!out||out===own.length)return;
+    var fromIdx=SO2.indexOf(p.sn),dir=sf.some(function(f){return f<0;})?1:-1,ix=fromIdx+dir;if(ix<0||ix>5)return;
+    var dn=SO2[ix],tsi=sNames.indexOf(dn);if(tsi<0)return;
+    var nf=own.map(function(o){return OA2[p.sn]+o.tk.v+st-OA2[dn];});
+    if(!nf.every(function(f){return f>=0&&f<=21;})||!own.every(function(o){return freeAt(tsi,o.tk.pos);}))return;
+    own.forEach(function(o,n){nNV[si+','+o.tki]={fret:nf[n],targetSi:tsi,rerouted:true};occ[tsi+','+o.tk.pos]=1;done[si+','+o.tki]=1;rel[si+','+o.tk.pos]=1;});
+    p.tks.forEach(function(tk,tki){if(tk.tp==='t'&&techMove[si+','+tki]==null)techMove[si+','+tki]=tsi;});
+  });
+  // 3) Everything else: note-by-note (every note gets a home near the notes around it)
+  var lastF=null;
   Object.keys(colMap).map(Number).sort(function(a,b){return a-b;}).forEach(function(pos){
     var entries=colMap[pos].slice().sort(function(a,b){return SO2.indexOf(b.sn)-SO2.indexOf(a.sn);});
     entries.forEach(function(e){
@@ -168,7 +184,7 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
       }
       if(sameFret>=0&&sameFret<=21){nNV[e.si+','+e.tki]={fret:sameFret,targetSi:null};return;}
       var fromIdx=SO2.indexOf(e.sn),dir=sameFret<0?1:-1,adjIdx=fromIdx+dir,placed=false;
-      if(adjIdx>=0&&adjIdx<SO2.length){var newSn=SO2[adjIdx],newFret=tAbs-OA2[newSn];if(newFret>=0&&newFret<=21){var tsi=sNames.indexOf(newSn);if(tsi>=0&&freeAt(tsi,pos)){nNV[e.si+','+e.tki]={fret:newFret,targetSi:tsi,rerouted:true};occ[tsi+','+pos]=1;placed=true;}}}
+      if(adjIdx>=0&&adjIdx<SO2.length){var newSn=SO2[adjIdx],newFret=tAbs-OA2[newSn];if(newFret>=0&&newFret<=21){var tsi=sNames.indexOf(newSn);if(tsi>=0&&freeAt(tsi,pos)){nNV[e.si+','+e.tki]={fret:newFret,targetSi:tsi,rerouted:true};occ[tsi+','+pos]=1;rel[e.si+','+pos]=1;placed=true;}}}
       if(!placed&&lone){
         var oa=tAbs+(sameFret<0?12:-12),bestC=null;
         [fromIdx,fromIdx-1,fromIdx+1].forEach(function(ix){
@@ -182,7 +198,15 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
           placed=true;
         }
       }
-      if(!placed)nNV[e.si+','+e.tki]=null;
+      if(!placed){
+        var ref=null;colMap[pos].forEach(function(o2){var v2=nNV[o2.si+','+o2.tki];if(v2&&v2.fret>0)ref=v2.fret;});
+        if(ref===null&&lastF!==null)ref=lastF;if(ref===null)ref=Math.max(0,Math.min(12,sameFret));
+        var bestP=null;
+        SO2.forEach(function(sn3,ix3){var tsi3=sNames.indexOf(sn3);if(tsi3<0||(tsi3!==e.si&&!freeAt(tsi3,pos)))return;[0,12,-12,24,-24].forEach(function(o3){var f3=tAbs+o3-OA2[sn3];if(f3<0||f3>21)return;var c3=Math.abs(f3-ref)+2*Math.abs(ix3-fromIdx)+(o3?3:0);if(!bestP||c3<bestP.c)bestP={c:c3,f:f3,tsi:tsi3};});});
+        if(bestP){if(bestP.tsi===e.si)nNV[e.si+','+e.tki]={fret:bestP.f,targetSi:null};else{nNV[e.si+','+e.tki]={fret:bestP.f,targetSi:bestP.tsi,rerouted:true};occ[bestP.tsi+','+pos]=1;}placed=true;}
+        else nNV[e.si+','+e.tki]=null;
+      }
+      var fv=nNV[e.si+','+e.tki];if(fv&&fv.fret>0)lastF=fv.fret;
     });
   });
   var injected={};
@@ -269,18 +293,21 @@ function findDrone(barSets,sNames,st){
   if(Object.keys(cg).some(function(ck){return cg[ck].length>=3&&cg[ck].every(function(v){return v<=5;});}))return null;
   var drones=Object.keys(openOnly),mapped=[];
   if(!drones.length||drones.length>2)return null;
-  var cand={};drones.forEach(function(o){cand[o]=SO4.filter(function(t){return sNames.indexOf(t)>=0&&md(OA4[t]-OA4[o]-st)===0;});if(cand[o].length)mapped.push(o);});
+  var cols={};notes.forEach(function(n){var ck=n.b+','+n.pos;(cols[ck]=cols[ck]||[]).push(n);});
+  var together=false;Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return openOnly[n.sn];})&&c.some(function(n){return !openOnly[n.sn]&&n.v>0;}))together=true;});
+  var pedal=false;if(!together&&drones.length===1){var bd={},bm={},dc=0;notes.forEach(function(n){if(openOnly[n.sn]){bd[n.b]=1;dc++;}else if(n.v>0)bm[n.b]=1;});var mb=Object.keys(bm),both=mb.filter(function(b){return bd[b];});pedal=dc>=4&&mb.length>0&&both.length*2>=mb.length;}
+  if(!together&&!pedal)return null;
+  var cand={};drones.forEach(function(o){cand[o]=SO4.filter(function(t){return sNames.indexOf(t)>=0&&md(OA4[t]-OA4[o]-st)===0;}).map(function(t){return{t:t,f:0};});
+    if(!cand[o].length&&pedal)SO4.forEach(function(t){if(sNames.indexOf(t)<0)return;var f=md(OA4[o]+st-OA4[t]);if(f>=1&&f<=9)cand[o].push({t:t,f:f});});
+    if(cand[o].length)mapped.push(o);});
   if(!mapped.length)return null;
   var mel=[];notes.forEach(function(n){if(mapped.indexOf(n.sn)<0&&mel.indexOf(n.sn)<0)mel.push(n.sn);});
   if(!mel.length||mel.length>2||mapped.length+mel.length>3)return null;
-  var cols={},together=false;notes.forEach(function(n){var ck=n.b+','+n.pos;(cols[ck]=cols[ck]||[]).push(n);});
-  Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return mapped.indexOf(n.sn)>=0;})&&c.some(function(n){return mapped.indexOf(n.sn)<0&&n.v>0;}))together=true;});
-  if(!together)return null;
   var melCo=false;if(mel.length===2)Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return n.sn===mel[0];})&&c.some(function(n){return n.sn===mel[1];}))melCo=true;});
-  var dAssign=[[]];mapped.forEach(function(o){var nx=[];dAssign.forEach(function(a){cand[o].forEach(function(t){if(a.indexOf(t)<0)nx.push(a.concat([t]));});});dAssign=nx;});
+  var dAssign=[[]];mapped.forEach(function(o){var nx=[];dAssign.forEach(function(a){cand[o].forEach(function(c){if(!a.some(function(x){return x.t===c.t;}))nx.push(a.concat([c]));});});dAssign=nx;});
   var best=null;
-  dAssign.forEach(function(da){
-    var DT={};mapped.forEach(function(o,i){DT[o]=da[i];});
+  dAssign.forEach(function(dc0){
+    var DT={},DF={},da=dc0.map(function(c){return c.t;});mapped.forEach(function(o,i){DT[o]=dc0[i].t;DF[o]=dc0[i].f;});
     var ksets=[];for(var k1=-5;k1<=5;k1++){if(mel.length===1)ksets.push([k1]);else for(var k2=-5;k2<=5;k2++)ksets.push([k1,k2]);}
     for(var ki=0;ki<ksets.length;ki++)for(var oc=-1;oc<=1;oc++){
       var MT={},ok=true,ks=ksets[ki];
@@ -290,7 +317,7 @@ function findDrone(barSets,sNames,st){
       if(!ok)continue;
       var pen0=0;if(mel.length===2){var o1=SO4.indexOf(mel[0])-SO4.indexOf(mel[1]),n1=SO4.indexOf(MT[mel[0]])-SO4.indexOf(MT[mel[1]]);if(o1*n1<0||(n1===0&&melCo))continue;pen0=2*Math.abs(Math.abs(o1)-Math.abs(n1));}
       var occ={},place=[],pen=pen0,fsum=0,fn=0;
-      notes.forEach(function(n){if(DT[n.sn]){place.push({n:n,dn:DT[n.sn],f:0});occ[n.b+','+n.pos+','+DT[n.sn]]=1;}});
+      notes.forEach(function(n){if(DT[n.sn]){place.push({n:n,dn:DT[n.sn],f:DF[n.sn]});occ[n.b+','+n.pos+','+DT[n.sn]]=1;}});
       var fails=[];
       notes.forEach(function(n){if(DT[n.sn])return;var t=MT[n.sn],a=OA4[n.sn]+n.v+st+12*oc,f=a-OA4[t];
         if(f>=0&&f<=21&&!occ[n.b+','+n.pos+','+t]){place.push({n:n,dn:t,f:f});occ[n.b+','+n.pos+','+t]=1;fsum+=f;fn++;}else fails.push(n);});
@@ -303,7 +330,7 @@ function findDrone(barSets,sNames,st){
       }
       if(!ok)continue;
       mel.forEach(function(m){mapped.forEach(function(o){var od=Math.abs(SO4.indexOf(m)-SO4.indexOf(o)),nd=Math.abs(SO4.indexOf(MT[m])-SO4.indexOf(DT[o]));pen+=3*Math.abs(od-nd);});});
-      mapped.forEach(function(o){pen+=0.5*Math.abs(SO4.indexOf(DT[o])-SO4.indexOf(o));});
+      mapped.forEach(function(o){pen+=0.5*Math.abs(SO4.indexOf(DT[o])-SO4.indexOf(o))+0.8*DF[o];});
       var avg=fn?fsum/fn:0;pen+=4*Math.abs(oc)+0.15*avg+(avg>12?0.6*(avg-12):0);
       if(!best||pen<best.pen)best={pen:pen,place:place,MT:MT,DT:DT};
     }
@@ -455,7 +482,36 @@ function render(){
     stEl.textContent='Transposed '+Math.abs(totalSt)+' semitone'+(Math.abs(totalSt)!==1?'s':'')+' '+dir+' from '+C.k+' \u2192 '+tk+capMsg+'.';
     stEl.className='eg-status eg-transposed';
   }
+  egTip(totalSt,tk,origCapo,userCapo);
 }
+var SN=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+function egMd(n){return((n%12)+12)%12;}
+function egTip(totalSt,tk,origCapo,userCapo){
+  var old=document.querySelector('.eg-capo-tipwrap');if(old)old.parentNode.removeChild(old);
+  if(!totalSt||egBasic())return;
+  var t=nti(tk);if(t<0)return;
+  var origShape=egMd(nti(C.k)-origCapo),need=egMd(t-origShape),cap=null,msg=null;
+  if(need<=maxCap&&need!==userCapo){cap=need;msg='Play it as written: '+(need?'Capo '+need:'No capo')+' ('+SN[origShape]+' shapes)';}
+  else if([0,2,4,7,9].indexOf(egMd(t-userCapo))<0){
+    var best=null;[7,0,2,9,4].forEach(function(pc){var c=egMd(t-pc);if(c<=7&&c!==userCapo&&(best===null||c<best.c))best={c:c,pc:pc};});
+    if(best){cap=best.c;msg='Easier: '+(best.c?'Capo '+best.c:'No capo')+', '+SN[best.pc]+' shapes';}
+  }
+  if(cap===null)return;
+  var b=document.createElement('button');b.type='button';b.className='eg-capo-tip';b.textContent=msg+' '+String.fromCharCode(8594);
+  b.setAttribute('style','display:inline-block;margin:6px 0 0 8px;font-size:.72rem;font-weight:600;letter-spacing:.03em;padding:4px 12px;border-radius:20px;border:1px solid #22ffde;background:transparent;color:#22ffde;cursor:pointer;font-family:system-ui,-apple-system,sans-serif;line-height:1.3');
+  b.onmouseover=function(){this.style.background='#22ffde';this.style.color='#111';};
+  b.onmouseout=function(){this.style.background='transparent';this.style.color='#22ffde';};
+  b.onclick=function(){cs2.value=String(cap);egSave(true);render();};
+  var lb=document.querySelector('.eg-tab-label');if(!lb)return;
+  var w=document.createElement('div');w.className='eg-capo-tipwrap';w.setAttribute('style','display:block;margin:-2px 0 8px');b.style.marginLeft='0';w.appendChild(b);
+  var hd=lb.closest('.eg-tab-header')||lb;hd.parentNode.insertBefore(w,hd.nextSibling);
+}
+var EGK='egInstaTab:'+location.pathname;
+function egBasic(){try{var k=document.querySelector('.eg-key'),g=k&&(k.closest('.egcg')||k.parentNode);return !g||getComputedStyle(g).display==='none';}catch(e){return true;}}
+function egLoad(){try{return JSON.parse(localStorage.getItem(EGK)||'null');}catch(e){return null;}}
+function egSave(withCap){if(egBasic())return;try{var p=egLoad()||{};p.k=document.querySelector('.eg-key').value;p.part=document.querySelector('.eg-part').value;p.cap=p.cap||{};if(withCap)p.cap[p.part]=cs2.value;localStorage.setItem(EGK,JSON.stringify(p));}catch(e){}}
+function egHasOpt(sel,v){for(var i=0;i<sel.options.length;i++)if(sel.options[i].value===String(v))return true;return false;}
+function egApplyCap(){var p=egBasic()?null:egLoad(),pt=document.querySelector('.eg-part').value;if(p&&p.cap&&p.cap[pt]!=null&&egHasOpt(cs2,p.cap[pt]))cs2.value=String(p.cap[pt]);}
 function egCopy(){
   var t=document.querySelector('.eg-output').innerText;if(!t)return;
   navigator.clipboard.writeText(t).then(function(){var b=document.querySelector('.eg-copy-btn');b.textContent='Copied!';b.classList.add('eg-copied');setTimeout(function(){b.textContent='Copy';b.classList.remove('eg-copied');},2000);});
@@ -466,9 +522,10 @@ AK.forEach(function(k){var o=document.createElement('option');o.value=k;o.textCo
 var cs2=document.querySelector('.eg-user-capo');
 var maxCap=Math.max(7,C.C1||0,C.C2||0);for(var ci=0;ci<=maxCap;ci++){var co=document.createElement('option');co.value=ci;co.textContent=ci===0?'No Capo':'Capo '+ci;cs2.appendChild(co);}
 function uDC(){var part=document.querySelector('.eg-part').value;cs2.value=part==='EG1'?C.C1:C.C2;}
-uDC();
-document.querySelector('.eg-part').addEventListener('change',function(){uDC();render();});
-document.querySelector('.eg-key').addEventListener('change',render);
-cs2.addEventListener('change',render);
+(function(){var p=egBasic()?null:egLoad();if(!p)return;var pe=document.querySelector('.eg-part');if(p.part&&egHasOpt(pe,p.part))pe.value=p.part;if(p.k&&egHasOpt(ks,p.k))ks.value=p.k;})();
+uDC();egApplyCap();
+document.querySelector('.eg-part').addEventListener('change',function(){uDC();egApplyCap();egSave(false);render();});
+document.querySelector('.eg-key').addEventListener('change',function(){egSave(false);render();});
+cs2.addEventListener('change',function(){egSave(true);render();});
 render();
 })();

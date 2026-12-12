@@ -189,7 +189,12 @@ function transposeBar(segs,sNames,st,tkP,uC,sh){
   parsed.forEach(function(p,si){p.tks.forEach(function(tk,tki){if(tk.tp!=='f')return;var val=nNV[si+','+tki];if(val&&val.rerouted&&val.targetSi!=null){if(!injected[val.targetSi])injected[val.targetSi]=[];injected[val.targetSi].push({pos:tk.pos,fret:val.fret,origW:tk.ow});}});});
   extra.forEach(function(x){if(!injected[x.si])injected[x.si]=[];injected[x.si].push({pos:x.pos,fret:x.fret,origW:1});});
   var pl=sNames.map(function(){return[];});
-  if(sh){
+  if(sh&&sh.dr){
+    parsed.forEach(function(p,si){var mt=sh.dr.DT[p.sn]||sh.dr.MT[p.sn];p.tks.forEach(function(tk){
+      if(tk.tp==='f'){var q=sh.dr.idx[sh.b+','+p.sn+','+tk.pos];if(!q)return;var nf=String(q.f);pl[sNames.indexOf(q.dn)].push({pos:tk.pos,txt:nf,ow:tk.ow,nw:nf.length,t:false});}
+      else if(tk.tp==='t'&&mt)pl[sNames.indexOf(mt)].push({pos:tk.pos,txt:tk.r,ow:1,nw:1,t:true});
+    });});
+  }else if(sh){
     parsed.forEach(function(p,si){var dn=SO2[SO2.indexOf(p.sn)-sh.k],tsi=sNames.indexOf(dn);p.tks.forEach(function(tk){
       if(tk.tp==='f'){var nf=String(OA2[p.sn]+tk.v+sh.d-OA2[dn]);pl[tsi].push({pos:tk.pos,txt:nf,ow:tk.ow,nw:nf.length,t:false});}
       else if(tk.tp==='t')pl[tsi].push({pos:tk.pos,txt:tk.r,ow:1,nw:1,t:true});
@@ -252,6 +257,58 @@ function findShift(barSets,sNames,st){
   }
   return null;
 }
+function findDrone(barSets,sNames,st){
+  if(((st%12)+12)%12===0)return null;
+  var SO4=['e','b','G','D','A','E'],OA4={E:4,A:9,D:14,G:19,b:23,e:28};
+  function md(n){return((n%12)+12)%12;}
+  var notes=[],openOnly={},hasFret={},colN={},maxCol=0;
+  barSets.forEach(function(segs,b){segs.forEach(function(seg,si){var sn=sNames[si],pos=0;tok(seg||'').forEach(function(tk){tk.pos=pos;pos+=tk.r.length;if(tk.tp!=='f')return;notes.push({b:b,sn:sn,v:tk.v,pos:tk.pos});if(tk.v===0){if(!hasFret[sn])openOnly[sn]=1;}else{hasFret[sn]=1;delete openOnly[sn];}var ck=b+','+tk.pos;colN[ck]=(colN[ck]||0)+1;if(colN[ck]>maxCol)maxCol=colN[ck];});});});
+  if(maxCol>3)return null;
+  if(sNames.some(function(x,i){return sNames.indexOf(x)!==i;}))return null;
+  var cg={};notes.forEach(function(n){var ck=n.b+','+n.pos;(cg[ck]=cg[ck]||[]).push(n.v);});
+  if(Object.keys(cg).some(function(ck){return cg[ck].length>=3&&cg[ck].every(function(v){return v<=5;});}))return null;
+  var drones=Object.keys(openOnly),mapped=[];
+  if(!drones.length||drones.length>2)return null;
+  var cand={};drones.forEach(function(o){cand[o]=SO4.filter(function(t){return sNames.indexOf(t)>=0&&md(OA4[t]-OA4[o]-st)===0;});if(cand[o].length)mapped.push(o);});
+  if(!mapped.length)return null;
+  var mel=[];notes.forEach(function(n){if(mapped.indexOf(n.sn)<0&&mel.indexOf(n.sn)<0)mel.push(n.sn);});
+  if(!mel.length||mel.length>2||mapped.length+mel.length>3)return null;
+  var cols={},together=false;notes.forEach(function(n){var ck=n.b+','+n.pos;(cols[ck]=cols[ck]||[]).push(n);});
+  Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return mapped.indexOf(n.sn)>=0;})&&c.some(function(n){return mapped.indexOf(n.sn)<0&&n.v>0;}))together=true;});
+  if(!together)return null;
+  var melCo=false;if(mel.length===2)Object.keys(cols).forEach(function(ck){var c=cols[ck];if(c.some(function(n){return n.sn===mel[0];})&&c.some(function(n){return n.sn===mel[1];}))melCo=true;});
+  var dAssign=[[]];mapped.forEach(function(o){var nx=[];dAssign.forEach(function(a){cand[o].forEach(function(t){if(a.indexOf(t)<0)nx.push(a.concat([t]));});});dAssign=nx;});
+  var best=null;
+  dAssign.forEach(function(da){
+    var DT={};mapped.forEach(function(o,i){DT[o]=da[i];});
+    var ksets=[];for(var k1=-5;k1<=5;k1++){if(mel.length===1)ksets.push([k1]);else for(var k2=-5;k2<=5;k2++)ksets.push([k1,k2]);}
+    for(var ki=0;ki<ksets.length;ki++)for(var oc=-1;oc<=1;oc++){
+      var MT={},ok=true,ks=ksets[ki];
+      mel.forEach(function(m,mi){var ix=SO4.indexOf(m)+ks[mi];if(ix<0||ix>5){ok=false;return;}var t=SO4[ix];if(sNames.indexOf(t)<0||da.indexOf(t)>=0){ok=false;return;}for(var q in MT)if(MT[q]===t&&melCo)ok=false;MT[m]=t;});
+      if(!ok)continue;
+      var pen0=0;if(mel.length===2){var o1=SO4.indexOf(mel[0])-SO4.indexOf(mel[1]),n1=SO4.indexOf(MT[mel[0]])-SO4.indexOf(MT[mel[1]]);if(o1*n1<0||(n1===0&&melCo))continue;pen0=2*Math.abs(Math.abs(o1)-Math.abs(n1));}
+      var occ={},place=[],pen=pen0,fsum=0,fn=0;
+      notes.forEach(function(n){if(DT[n.sn]){place.push({n:n,dn:DT[n.sn],f:0});occ[n.b+','+n.pos+','+DT[n.sn]]=1;}});
+      var fails=[];
+      notes.forEach(function(n){if(DT[n.sn])return;var t=MT[n.sn],a=OA4[n.sn]+n.v+st+12*oc,f=a-OA4[t];
+        if(f>=0&&f<=21&&!occ[n.b+','+n.pos+','+t]){place.push({n:n,dn:t,f:f});occ[n.b+','+n.pos+','+t]=1;fsum+=f;fn++;}else fails.push(n);});
+      for(var x=0;x<fails.length&&ok;x++){
+        var n=fails[x],t0=SO4.indexOf(MT[n.sn]),a0=OA4[n.sn]+n.v+st+12*oc,got=null;
+        [[t0,0],[t0-1,0],[t0+1,0],[t0,12],[t0,-12],[t0-1,12],[t0+1,-12]].forEach(function(c){if(got)return;var ix=c[0];if(ix<0||ix>5)return;var t=SO4[ix];if(sNames.indexOf(t)<0||da.indexOf(t)>=0)return;var f=a0+c[1]-OA4[t];if(f<0||f>21||occ[n.b+','+n.pos+','+t])return;got={dn:t,f:f};});
+        if(!got){ok=false;break;}
+        place.push({n:n,dn:got.dn,f:got.f});occ[n.b+','+n.pos+','+got.dn]=1;pen+=2;fsum+=got.f;fn++;
+      }
+      if(!ok)continue;
+      mel.forEach(function(m){mapped.forEach(function(o){var od=Math.abs(SO4.indexOf(m)-SO4.indexOf(o)),nd=Math.abs(SO4.indexOf(MT[m])-SO4.indexOf(DT[o]));pen+=3*Math.abs(od-nd);});});
+      mapped.forEach(function(o){pen+=0.5*Math.abs(SO4.indexOf(DT[o])-SO4.indexOf(o));});
+      var avg=fn?fsum/fn:0;pen+=4*Math.abs(oc)+0.15*avg+(avg>12?0.6*(avg-12):0);
+      if(!best||pen<best.pen)best={pen:pen,place:place,MT:MT,DT:DT};
+    }
+  });
+  if(!best)return null;
+  var idx={};best.place.forEach(function(p){idx[p.n.b+','+p.n.sn+','+p.n.pos]=p;});
+  return{drone:true,idx:idx,MT:best.MT,DT:best.DT};
+}
 function txBlock(lines,st,tkP,uC){
   var result=lines.slice();
   var i=0;
@@ -274,8 +331,9 @@ function txBlock(lines,st,tkP,uC){
     var bN=run.map(function(p){return p.sn;}),allBars=[];
     for(var b0=0;b0<nb;b0++)allBars.push(run.map(function(p){return p.segs[b0]||'';}));
     var runSh=findShift(allBars,bN,st);
+    var runDr=runSh?null:findDrone(allBars,bN,st);
     for(var b=0;b<nb;b++){
-      var bS=allBars[b],sh=runSh||findShift([bS],bN,st);
+      var bS=allBars[b],sh=runDr?{dr:runDr,b:b}:(runSh||findShift([bS],bN,st));
       var res=transposeBar(bS,bN,st,tkP,uC,sh);
       run.forEach(function(_,li){out[li].push(res[li]);});
     }

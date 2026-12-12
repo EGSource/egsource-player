@@ -525,7 +525,7 @@ function uDC(){var part=document.querySelector('.eg-part').value;cs2.value=part=
 (function(){var p=egBasic()?null:egLoad();if(!p)return;var pe=document.querySelector('.eg-part');if(p.part&&egHasOpt(pe,p.part))pe.value=p.part;if(p.k&&egHasOpt(ks,p.k))ks.value=p.k;})();
 uDC();egApplyCap();
 document.querySelector('.eg-part').addEventListener('change',function(){uDC();egApplyCap();egSave(false);render();});
-document.querySelector('.eg-key').addEventListener('change',function(){egSave(false);render();});
+document.querySelector('.eg-key').addEventListener('change',function(ev){if(ev&&ev.isTrusted===false)uDC();else egSave(false);render();});
 cs2.addEventListener('change',function(){egSave(true);render();});
 render();
 })();
